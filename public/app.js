@@ -905,6 +905,8 @@
       sender: '',
       occasion: '',
       unlockAt: '',
+      isPrivate: false,
+      passcode: '',
       message: '',
       theme: 'classic',
       photoItems: [], // [{ file, previewUrl }]
@@ -1018,6 +1020,23 @@
                 <span class="muted">Opsional &middot; surat baru terbuka di tanggal &amp; jam ini</span>
               </label>
               <input id="inp-unlock-at" class="form-input" type="datetime-local" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">
+                Privasi Surat
+                <span id="privacy-hint" class="muted">Tampil di beranda &amp; pencarian</span>
+              </label>
+              <div class="song-mode-tabs" id="privacy-tabs">
+                <button type="button" class="song-mode-tab active" data-privacy="public">🌐 Publik</button>
+                <button type="button" class="song-mode-tab" data-privacy="private">🔒 Privat (Hanya lewat Link)</button>
+              </div>
+              <div id="passcode-panel" style="display:none;margin-top:10px;">
+                <input id="inp-passcode" class="form-input" type="text" maxlength="40" placeholder="Kode rahasia / PIN (opsional, contoh: 0212 atau nama panggilan)" autocomplete="off" />
+                <div style="font-size:0.76rem;color:#71717a;margin-top:6px;">
+                  Surat privat tidak akan muncul di Beranda atau Cari Surat. Jika diisi kode rahasia, penerima wajib memasukkannya sebelum surat terbuka.
+                </div>
+              </div>
             </div>
 
             <div class="form-group">
@@ -1180,6 +1199,27 @@
 
     inpUnlockAt.addEventListener('change', () => {
       state.unlockAt = inpUnlockAt.value;
+    });
+
+    // Privacy toggle (Publik vs Privat + optional passcode)
+    const privacyHint = document.getElementById('privacy-hint');
+    const passcodePanel = document.getElementById('passcode-panel');
+    const inpPasscode = document.getElementById('inp-passcode');
+
+    document.querySelectorAll('#privacy-tabs .song-mode-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('#privacy-tabs .song-mode-tab').forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        state.isPrivate = tab.dataset.privacy === 'private';
+        passcodePanel.style.display = state.isPrivate ? 'block' : 'none';
+        privacyHint.textContent = state.isPrivate
+          ? 'Tersembunyi — hanya bisa dibuka lewat link'
+          : 'Tampil di beranda & pencarian';
+      });
+    });
+
+    inpPasscode.addEventListener('input', () => {
+      state.passcode = inpPasscode.value;
     });
 
     // Occasion chips
@@ -1511,6 +1551,10 @@
         fd.append('message', state.message.trim());
         fd.append('sender', state.sender.trim());
         fd.append('occasion', state.occasion);
+        fd.append('isPrivate', state.isPrivate ? 'true' : 'false');
+        if (state.isPrivate && state.passcode.trim()) {
+          fd.append('passcode', state.passcode.trim());
+        }
         if (state.unlockAt) {
           fd.append('unlockAt', new Date(state.unlockAt).toISOString());
         }
@@ -1602,7 +1646,14 @@
         return;
       }
 
-      const { message: msg } = await res.json();
+      const data = await res.json();
+      const msg = data.message;
+
+      if (data.requiresPasscode) {
+        renderPasscodeGate(msg);
+        return;
+      }
+
       const photos = getMessagePhotos(msg);
       const unlockTime = msg.unlockAt ? new Date(msg.unlockAt).getTime() : 0;
       const isLocked = unlockTime > Date.now();
@@ -1616,6 +1667,63 @@
     } catch {
       appEl.innerHTML = `<section class="detail-page"><div class="empty-state"><p>Gagal memuat surat.</p></div></section>`;
     }
+  }
+
+  function renderPasscodeGate(stub) {
+    startFloatingNotes(2200);
+    appEl.innerHTML = `
+      <section class="detail-page">
+        <div class="envelope-stage">
+          <span class="occasion-tag">🔒 Surat Privat</span>
+          <h1 class="greeting-title">Untuk <span>${escapeHtml(stub.recipient)}</span></h1>
+          <p class="greeting-sub" style="margin-top:8px;">
+            Surat ini dilindungi kode rahasia oleh pengirimnya. Masukkan kode rahasia untuk membuka amplop.
+          </p>
+
+          <form id="passcode-form" style="width:100%;max-width:360px;display:flex;flex-direction:column;gap:12px;margin-top:10px;">
+            <input id="unlock-passcode-inp" class="form-input" type="password" placeholder="Masukkan kode rahasia..." autocomplete="off" required style="text-align:center;" />
+            <button id="unlock-passcode-btn" type="submit" class="btn btn-primary" style="width:100%;padding:13px;">
+              🔓 Buka Surat Privat
+            </button>
+          </form>
+        </div>
+      </section>
+    `;
+
+    const form = document.getElementById('passcode-form');
+    const inp = document.getElementById('unlock-passcode-inp');
+    const btn = document.getElementById('unlock-passcode-btn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = inp.value.trim();
+      if (!code) return;
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa kode...';
+
+      try {
+        const res = await fetch(`/api/messages/${encodeURIComponent(stub.id)}/unlock`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: code }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Kode rahasia salah.');
+
+        const msg = data.message;
+        const unlockTime = msg.unlockAt ? new Date(msg.unlockAt).getTime() : 0;
+        if (unlockTime > Date.now()) {
+          renderLockedCountdown(msg, unlockTime, false);
+        } else {
+          render3DEnvelopeGate(msg, getMessagePhotos(msg));
+        }
+      } catch (err) {
+        showToast(err.message || 'Kode rahasia salah.');
+        btn.disabled = false;
+        btn.textContent = '🔓 Buka Surat Privat';
+        inp.focus();
+      }
+    });
   }
 
   function renderLockedCountdown(msg, unlockTime, isCreator) {

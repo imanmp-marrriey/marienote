@@ -559,7 +559,8 @@ app.get('/api/messages', async (req, res) => {
   try {
     if (IS_VERCEL) await ensureSeedIfEmpty();
     const q = (req.query.q || '').trim().toLowerCase();
-    let messages = await dbListMessages();
+    // Strictly hide private letters from public Home marquee & Browse search
+    let messages = (await dbListMessages()).filter((m) => !m.isPrivate);
 
     if (q) {
       messages = messages.filter(
@@ -607,15 +608,54 @@ app.get('/api/messages', async (req, res) => {
   }
 });
 
-// Get single message by ID
+// Get single message by ID (protects passcode-locked private letters)
 app.get('/api/messages/:id', async (req, res) => {
   try {
     const found = await dbGetMessage(req.params.id);
     if (!found) return res.status(404).json({ error: 'Pesan tidak ditemukan.' });
-    res.json({ message: found });
+
+    if (found.passcode) {
+      const provided = String(req.query.passcode || '').trim();
+      if (provided.toLowerCase() !== String(found.passcode).trim().toLowerCase()) {
+        return res.json({
+          requiresPasscode: true,
+          message: {
+            id: found.id,
+            recipient: found.recipient,
+            occasion: found.occasion || '',
+            isPrivate: true,
+          },
+        });
+      }
+    }
+
+    const { passcode: _hidden, ...safeMsg } = found;
+    res.json({ requiresPasscode: false, message: safeMsg });
   } catch (err) {
     console.error('Get message error:', err);
     res.status(500).json({ error: 'Gagal memuat surat.' });
+  }
+});
+
+// Verify passcode for a private letter
+app.post('/api/messages/:id/unlock', async (req, res) => {
+  try {
+    const found = await dbGetMessage(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Pesan tidak ditemukan.' });
+
+    const provided = String(req.body?.passcode || '').trim();
+    if (
+      found.passcode &&
+      provided.toLowerCase() !== String(found.passcode).trim().toLowerCase()
+    ) {
+      return res.status(403).json({ error: 'Kode rahasia salah. Coba lagi.' });
+    }
+
+    const { passcode: _hidden, ...safeMsg } = found;
+    res.json({ message: safeMsg });
+  } catch (err) {
+    console.error('Unlock message error:', err);
+    res.status(500).json({ error: 'Gagal membuka surat.' });
   }
 });
 
@@ -633,6 +673,8 @@ app.post(
     const sender = (req.body.sender || '').trim();
     const occasion = (req.body.occasion || '').trim().slice(0, 32);
     const unlockAtRaw = (req.body.unlockAt || '').trim();
+    const isPrivate = req.body.isPrivate === 'true' || req.body.isPrivate === '1';
+    const passcode = isPrivate ? (req.body.passcode || '').trim().slice(0, 40) : '';
     const songTitle = (req.body.songTitle || '').trim();
     const songArtist = (req.body.songArtist || '').trim();
     const songArtwork = (req.body.songArtwork || '').trim();
@@ -692,6 +734,8 @@ app.post(
       sender: sender.slice(0, 40),
       occasion,
       unlockAt,
+      isPrivate,
+      passcode,
       message: message.slice(0, 5000),
       song: {
         title: finalTitle.slice(0, 120),
