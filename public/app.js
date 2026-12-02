@@ -24,6 +24,7 @@
   let activeYtVideoId = '';
   let activeYtReady = false;
   let activeYtPlaying = false;
+  let activeYtError = false;
   let ytProgressTimer = null;
   let ytUiListeners = null;
   let countdownTimer = null;
@@ -66,6 +67,7 @@
     activeYtVideoId = '';
     activeYtReady = false;
     activeYtPlaying = false;
+    activeYtError = false;
     if (activeYtPlayer) {
       try {
         activeYtPlayer.destroy();
@@ -81,7 +83,7 @@
   // Start YouTube playback immediately inside a user click gesture (prevents autoplay block & "Memuat" hang)
   function startYouTubeNow(videoId) {
     if (!videoId) return;
-    if (activeYtPlayer && activeYtVideoId === videoId) {
+    if (activeYtPlayer && activeYtVideoId === videoId && !activeYtError) {
       if (activeYtReady && typeof activeYtPlayer.playVideo === 'function') {
         activeYtPlayer.unMute();
         activeYtPlayer.setVolume(100);
@@ -99,14 +101,16 @@
       host.innerHTML = '<div id="yt-player-node"></div>';
 
       activeYtPlayer = new window.YT.Player('yt-player-node', {
-        height: '135',
-        width: '240',
+        height: '200',
+        width: '200',
         videoId,
         playerVars: {
           autoplay: 1,
           controls: 0,
           disablekb: 1,
+          enablejsapi: 1,
           fs: 0,
+          origin: window.location.origin,
           playsinline: 1,
           rel: 0,
         },
@@ -131,6 +135,7 @@
             }
           },
           onError: () => {
+            activeYtError = true;
             if (ytUiListeners?.onError) ytUiListeners.onError();
           },
         },
@@ -2040,6 +2045,47 @@
           }, 250);
         }
 
+        let fallbackQueue = null;
+        let fallbackPreviewUrl = msg.song.previewUrl || '';
+        let fallbackRunning = false;
+
+        async function handleYouTubeError() {
+          if (fallbackRunning) return;
+          fallbackRunning = true;
+
+          // Fetch alternative embeddable full-length lyric/audio tracks once
+          if (fallbackQueue === null) {
+            fallbackQueue = [];
+            try {
+              const q = `${msg.song.title || ''} ${msg.song.artist || ''}`.trim();
+              const r = await fetch(
+                `/api/song-fallback?q=${encodeURIComponent(q)}&exclude=${encodeURIComponent(msg.song.youtubeId)}`
+              );
+              const d = await r.json();
+              if (Array.isArray(d.youtubeIds)) fallbackQueue = d.youtubeIds.slice(0, 4);
+              if (!fallbackPreviewUrl && d.previewUrl) fallbackPreviewUrl = d.previewUrl;
+            } catch {
+              fallbackQueue = [];
+            }
+          }
+
+          if (fallbackQueue.length > 0) {
+            const nextId = fallbackQueue.shift();
+            fallbackRunning = false;
+            startYouTubeNow(nextId);
+            return;
+          }
+
+          destroyYtPlayer();
+          fallbackRunning = false;
+          if (fallbackPreviewUrl) {
+            initHtml5Audio(fallbackPreviewUrl);
+          } else {
+            setPlayingUI(false);
+            showToast('Lagu ini dibatasi oleh YouTube. Coba pilih versi lirik/audio lain.');
+          }
+        }
+
         ytUiListeners = {
           onReady: (player) => {
             const dur = player.getDuration();
@@ -2052,18 +2098,14 @@
             if (dur > 0) timeTot.textContent = formatTime(dur);
           },
           onError: () => {
-            destroyYtPlayer();
-            if (msg.song.previewUrl) {
-              initHtml5Audio(msg.song.previewUrl);
-            } else {
-              setPlayingUI(false);
-              showToast('Lagu ini dibatasi embed. Coba pilih versi audio lain.');
-            }
+            handleYouTubeError();
           },
         };
 
         if (!keepExistingYt) {
           startYouTubeNow(msg.song.youtubeId);
+        } else if (activeYtError) {
+          handleYouTubeError();
         } else {
           if (activeYtPlaying) setPlayingUI(true);
           if (activeYtReady) startProgressSync();

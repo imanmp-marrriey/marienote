@@ -523,6 +523,35 @@ app.get('/api/songs', async (req, res) => {
   }
 });
 
+// Fallback endpoint: finds alternative full-length YouTube lyric/audio tracks + iTunes preview if a video blocks embed
+app.get('/api/song-fallback', async (req, res) => {
+  const q = (req.query.q || '').trim();
+  const exclude = (req.query.exclude || '').trim();
+  if (!q) return res.json({ youtubeIds: [], previewUrl: '' });
+
+  const cleanQ = q.replace(/\(official.*?\)|\[official.*?\]|official music video|official video/gi, '').trim();
+  let youtubeIds = [];
+  let previewUrl = '';
+
+  try {
+    const ytResults = await searchFullSongs(`${cleanQ} lyrics audio`, 6);
+    youtubeIds = ytResults
+      .map((s) => s.youtubeId)
+      .filter((id) => id && id !== exclude);
+  } catch {
+    // ignore
+  }
+
+  try {
+    const itunes = await searchItunes(cleanQ, 1);
+    if (itunes[0]?.previewUrl) previewUrl = itunes[0].previewUrl;
+  } catch {
+    // ignore
+  }
+
+  res.json({ youtubeIds, previewUrl });
+});
+
 // List/search messages
 app.get('/api/messages', async (req, res) => {
   try {

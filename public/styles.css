@@ -1939,16 +1939,16 @@ textarea {
   }
 }
 
-/* Hidden YouTube IFrame host (in-viewport size so Chrome never throttles autoplay) */
+/* Hidden YouTube IFrame host (in-viewport & z-index:1 so desktop & mobile never throttle autoplay) */
 .yt-hidden-host {
   position: fixed;
-  width: 240px;
-  height: 135px;
+  width: 200px;
+  height: 200px;
   right: 0;
   bottom: 0;
-  opacity: 0.001;
+  opacity: 0.01;
   pointer-events: none;
-  z-index: -1;
+  z-index: 1;
   overflow: hidden;
 }
 
