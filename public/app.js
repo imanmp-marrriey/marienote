@@ -1266,8 +1266,49 @@
       });
     });
 
+    // Automatically compress & resize memory photos on client so 6 photos stay well under Vercel's 4.5MB limit
+    function compressImageFile(file, maxDim = 1200, quality = 0.78) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onerror = () => resolve({ file, previewUrl: '' });
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onerror = () => resolve({ file, previewUrl: ev.target.result });
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              const scale = Math.min(maxDim / width, maxDim / height);
+              width = Math.round(width * scale);
+              height = Math.round(height * scale);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            const previewUrl = canvas.toDataURL('image/jpeg', quality);
+            canvas.toBlob(
+              (blob) => {
+                if (!blob) return resolve({ file, previewUrl });
+                const compressed = new File(
+                  [blob],
+                  `${file.name.replace(/\.[^.]+$/, '') || 'memori'}.jpg`,
+                  { type: 'image/jpeg' }
+                );
+                resolve({ file: compressed, previewUrl });
+              },
+              'image/jpeg',
+              quality
+            );
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
     // Multi-photo upload handler
-    function handlePhotoFiles(fileList) {
+    async function handlePhotoFiles(fileList) {
       const files = Array.from(fileList || []);
       if (!files.length) return;
 
@@ -1282,23 +1323,16 @@
         showToast(`Hanya ${remaining} foto tambahan yang bisa dimasukkan (maks. ${MAX_PHOTOS}).`);
       }
 
-      toAdd.forEach((file) => {
+      for (const file of toAdd) {
         if (!file.type.startsWith('image/')) {
           showToast('Lewati file non-gambar.');
-          return;
+          continue;
         }
-        if (file.size > 5 * 1024 * 1024) {
-          showToast(`"${file.name}" melebihi 5MB.`);
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          state.photoItems.push({ file, previewUrl: ev.target.result });
-          renderPhotoThumbs();
-          updatePreview();
-        };
-        reader.readAsDataURL(file);
-      });
+        const compressedItem = await compressImageFile(file);
+        state.photoItems.push(compressedItem);
+        renderPhotoThumbs();
+        updatePreview();
+      }
       inpPhoto.value = '';
     }
 
@@ -1491,7 +1525,16 @@
         }
 
         const res = await fetch('/api/messages', { method: 'POST', body: fd });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data = {};
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          if (res.status === 413) {
+            throw new Error('Total ukuran file terlalu besar (maks. 4MB di server). Coba kurangi ukuran audio atau foto.');
+          }
+          throw new Error('Server sedang sibuk. Silakan coba kirim lagi.');
+        }
         if (!res.ok) throw new Error(data.error || 'Gagal menyimpan surat.');
 
         if (!preStartedYt) stopAudio();
