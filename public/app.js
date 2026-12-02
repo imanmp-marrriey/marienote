@@ -1918,17 +1918,25 @@
     const likeBtn = document.getElementById('like-btn');
     const likeCount = document.getElementById('like-count');
     let liked = false;
+    let currentLikes = Number(msg.likes || 0);
     likeBtn.addEventListener('click', async () => {
       spawnHeartBurst(likeBtn);
       if (liked) return;
       liked = true;
+      currentLikes += 1;
+      likeCount.textContent = currentLikes;
       likeBtn.classList.add('liked');
       try {
         const r = await fetch(`/api/messages/${encodeURIComponent(msg.id)}/like`, { method: 'POST' });
-        const d = await r.json();
-        if (typeof d.likes === 'number') likeCount.textContent = d.likes;
+        if (r.ok) {
+          const d = await r.json();
+          if (typeof d.likes === 'number') {
+            currentLikes = d.likes;
+            likeCount.textContent = d.likes;
+          }
+        }
       } catch {
-        // ignore
+        // Keep optimistic UI state
       }
     });
 

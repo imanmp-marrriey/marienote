@@ -17,13 +17,16 @@ const DATA_DIR = path.join(STORAGE_ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'messages.json');
 const UPLOADS_DIR = path.join(STORAGE_ROOT, 'uploads');
 
-// Supabase REST helpers (zero extra dependencies, works natively on Node 18+/Vercel)
+// Supabase REST helpers (zero extra dependencies, works with both legacy JWT keys and new sb_publishable_/sb_secret_ keys)
 async function sbFetch(endpoint, options = {}) {
+  const authHeaders = { apikey: SUPABASE_KEY };
+  if (SUPABASE_KEY.startsWith('eyJ')) {
+    authHeaders.Authorization = `Bearer ${SUPABASE_KEY}`;
+  }
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
     ...options,
     headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
+      ...authHeaders,
       'Content-Type': 'application/json',
       ...(options.headers || {}),
     },
