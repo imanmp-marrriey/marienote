@@ -8,9 +8,10 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY || '';
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
+const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY || '').trim();
 const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_KEY);
+let lastSupabaseError = '';
 
 const STORAGE_ROOT = IS_VERCEL ? '/tmp/marienote' : __dirname;
 const DATA_DIR = path.join(STORAGE_ROOT, 'data');
@@ -33,24 +34,36 @@ async function sbFetch(endpoint, options = {}) {
   });
   if (!res.ok) {
     const errText = await res.text();
+    lastSupabaseError = `HTTP ${res.status}: ${errText}`;
     throw new Error(`Supabase ${res.status}: ${errText}`);
   }
+  lastSupabaseError = '';
   const text = await res.text();
   return text ? JSON.parse(text) : null;
 }
 
 async function dbListMessages() {
   if (!USE_SUPABASE) return readMessages();
-  const rows = await sbFetch('messages?select=data&order=created_at.desc');
-  return Array.isArray(rows) ? rows.map((r) => r.data).filter(Boolean) : [];
+  try {
+    const rows = await sbFetch('messages?select=data&order=created_at.desc');
+    return Array.isArray(rows) ? rows.map((r) => r.data).filter(Boolean) : [];
+  } catch (err) {
+    console.error('Supabase dbListMessages failed, falling back to local seed:', err.message);
+    return readMessages();
+  }
 }
 
 async function dbGetMessage(id) {
   if (!USE_SUPABASE) {
     return readMessages().find((m) => m.id === id) || null;
   }
-  const rows = await sbFetch(`messages?id=eq.${encodeURIComponent(id)}&select=data&limit=1`);
-  return rows && rows[0] ? rows[0].data : null;
+  try {
+    const rows = await sbFetch(`messages?id=eq.${encodeURIComponent(id)}&select=data&limit=1`);
+    if (rows && rows[0]) return rows[0].data;
+  } catch (err) {
+    console.error('Supabase dbGetMessage failed, falling back to local:', err.message);
+  }
+  return readMessages().find((m) => m.id === id) || null;
 }
 
 async function dbSaveMessage(msg) {
@@ -430,8 +443,10 @@ async function searchFullSongs(query, limit = 10) {
 // Hydrate seed messages with real artwork & FULL-LENGTH YouTube track on startup
 async function hydrateSeedSongs() {
   let messages = await dbListMessages();
-  if (USE_SUPABASE && messages.length === 0) {
+  let seededFresh = false;
+  if (USE_SUPABASE && !lastSupabaseError && messages.length === 0) {
     messages = [...SEED_MESSAGES];
+    seededFresh = true;
   }
   let updated = false;
   for (const msg of messages) {
@@ -465,7 +480,7 @@ async function hydrateSeedSongs() {
         // ignore
       }
     }
-    if (USE_SUPABASE && updated) {
+    if (USE_SUPABASE && !lastSupabaseError && (updated || seededFresh)) {
       await dbSaveMessage(msg).catch(() => {});
     }
   }
@@ -473,6 +488,17 @@ async function hydrateSeedSongs() {
     writeMessages(messages);
   }
 }
+
+// Health check endpoint (non-sensitive status)
+app.get('/api/health', async (_req, res) => {
+  await dbListMessages();
+  res.json({
+    ok: true,
+    storage: USE_SUPABASE ? 'supabase' : 'local',
+    supabaseConnected: USE_SUPABASE && !lastSupabaseError,
+    supabaseError: lastSupabaseError || null,
+  });
+});
 
 // --- API ROUTES ---
 
