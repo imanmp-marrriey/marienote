@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MarieNote — Surat, Foto &amp; Melodi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Reenie+Beanie&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <div id="floating-notes" class="floating-notes" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="/" class="brand" data-link>
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span class="brand-text">
+          <span class="brand-name">MarieNote</span>
+          <span class="brand-sub">surat &amp; melodi</span>
+        </span>
+      </a>
+      <nav class="nav-links">
+        <a href="/" class="nav-link" data-link>Beranda</a>
+        <a href="/browse" class="nav-link" data-link>Cari Surat</a>
+        <a href="/submit" class="btn btn-primary btn-sm" data-link>+ Tulis Surat</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app" class="app-root"></main>
+
+  <footer class="footer">
+    <p><strong>MarieNote</strong> &middot; tempat menitipkan cerita panjang, foto kenangan, dan lagu pengiring.</p>
+  </footer>
+
+  <!-- Lightbox for viewing memory photos -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button id="lightbox-close" class="lightbox-close" aria-label="Tutup">&times;</button>
+    <button id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="Foto sebelumnya">&#8249;</button>
+    <div class="lightbox-stage">
+      <img id="lightbox-img" src="" alt="Foto kenangan" />
+      <div id="lightbox-counter" class="lightbox-counter"></div>
+    </div>
+    <button id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Foto berikutnya">&#8250;</button>
+  </div>
+
+  <!-- Share & Save to Gallery Modal -->
+  <div id="share-modal" class="share-modal hidden" role="dialog" aria-modal="true" aria-label="Bagikan & Simpan Kartu">
+    <div class="share-modal-card">
+      <div class="share-modal-head">
+        <h3>Bagikan &amp; Simpan ke Galeri</h3>
+        <button id="share-modal-close" class="share-modal-close" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="share-canvas-wrap">
+        <canvas id="share-card-canvas" width="1200" height="780"></canvas>
+      </div>
+      <div class="share-modal-actions">
+        <button id="btn-download-card" class="btn btn-primary" type="button">⬇ Simpan ke Galeri (PNG)</button>
+        <button id="btn-copy-modal-link" class="btn btn-outline" type="button">🔗 Salin Link</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast" aria-live="polite"></div>
+
+  <!-- Hidden YouTube IFrame host for full-length song playback -->
+  <div id="yt-player-host" class="yt-hidden-host" aria-hidden="true"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
