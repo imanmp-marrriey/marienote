@@ -946,21 +946,21 @@
 
             <div class="form-group">
               <label class="form-label" for="inp-song-search">
-                Lagu Pengiring (Durasi Penuh) *
-                <span class="muted">Berputar penuh sesuai durasi lagu</span>
+                Lagu Pengiring *
+                <span class="muted">Cari lagu original, tempel link Spotify, atau upload MP3</span>
               </label>
               <div class="song-mode-tabs" id="song-mode-tabs">
-                <button type="button" class="song-mode-tab active" data-mode="search">Cari Lagu Penuh</button>
+                <button type="button" class="song-mode-tab active" data-mode="search">Cari Lagu / Link Spotify</button>
                 <button type="button" class="song-mode-tab" data-mode="upload">Upload File Audio</button>
               </div>
 
               <div id="song-mode-search-panel">
                 <div class="song-search-container">
-                  <input id="inp-song-search" class="form-input" type="text" placeholder="Tempel link lagu Spotify (open.spotify.com/track/...) atau cari judul lagu..." autocomplete="off" />
+                  <input id="inp-song-search" class="form-input" type="text" placeholder="Ketik judul lagu (contoh: Tulus Monokrom) atau tempel link Spotify..." autocomplete="off" />
                   <div id="song-results" class="song-results" style="display:none;"></div>
                 </div>
                 <div style="font-size:0.75rem;color:#71717a;margin-top:6px;">
-                  Tips: Salin link lagu dari aplikasi Spotify lalu tempel di sini untuk pemutar Spotify resmi.
+                  Ketik judul untuk lagu original (otomatis putar), atau tempel link <code>open.spotify.com/track/...</code> untuk pemutar Spotify.
                 </div>
                 <div id="selected-song-slot"></div>
               </div>
@@ -1452,8 +1452,9 @@
       updatePreview();
     });
 
-    // Song search via full-length YouTube API
+    // Song search (iTunes original + direct Spotify link)
     let searchTimer = null;
+    let previewPlayingUrl = '';
 
     inpSongSearch.addEventListener('input', () => {
       const q = inpSongSearch.value.trim();
@@ -1463,7 +1464,7 @@
         return;
       }
       songResultsEl.style.display = 'block';
-      songResultsEl.innerHTML = `<div style="padding:14px;font-size:0.84rem;color:#6e635b;">Mencari lagu penuh "${escapeHtml(q)}"...</div>`;
+      songResultsEl.innerHTML = `<div style="padding:14px;font-size:0.84rem;color:#6e635b;">Mencari lagu "${escapeHtml(q)}"...</div>`;
 
       searchTimer = setTimeout(async () => {
         try {
@@ -1471,7 +1472,7 @@
           const data = await res.json();
           const songs = data.songs || [];
           if (!songs.length) {
-            songResultsEl.innerHTML = `<div style="padding:14px;font-size:0.84rem;color:#6e635b;">Lagu tidak ditemukan. Coba kata kunci lain.</div>`;
+            songResultsEl.innerHTML = `<div style="padding:14px;font-size:0.84rem;color:#6e635b;">Lagu tidak ditemukan. Coba kata kunci lain atau tempel link Spotify.</div>`;
             return;
           }
 
@@ -1484,11 +1485,40 @@
                   <div class="song-result-title">${escapeHtml(s.title)}</div>
                   <div class="song-result-artist">${escapeHtml(s.artist)}</div>
                 </div>
-                ${s.duration ? `<span class="song-duration-tag">${escapeHtml(s.duration)}</span>` : ''}
+                ${
+                  s.previewUrl
+                    ? `<button type="button" class="song-preview-btn" data-preview="${escapeHtml(s.previewUrl)}" title="Dengar cuplikan">▶</button>`
+                    : s.duration
+                      ? `<span class="song-duration-tag">${escapeHtml(s.duration)}</span>`
+                      : ''
+                }
               </div>
             `
             )
             .join('');
+
+          songResultsEl.querySelectorAll('.song-preview-btn').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const url = btn.dataset.preview;
+              if (activeAudio && previewPlayingUrl === url && !activeAudio.paused) {
+                stopAudio();
+                previewPlayingUrl = '';
+                btn.textContent = '▶';
+              } else {
+                stopAudio();
+                songResultsEl.querySelectorAll('.song-preview-btn').forEach((b) => (b.textContent = '▶'));
+                activeAudio = new Audio(url);
+                previewPlayingUrl = url;
+                btn.textContent = '❚❚';
+                activeAudio.play().catch(() => {});
+                activeAudio.addEventListener('ended', () => {
+                  btn.textContent = '▶';
+                  previewPlayingUrl = '';
+                });
+              }
+            });
+          });
 
           songResultsEl.querySelectorAll('.song-result-item').forEach((item) => {
             item.addEventListener('click', () => {
