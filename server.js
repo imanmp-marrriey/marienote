@@ -134,17 +134,19 @@ app.use(express.json());
 app.use('/uploads', express.static(UPLOADS_DIR));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Ensure seed songs hydrate in serverless environments (e.g. Vercel)
-let hydratedPromise = null;
-app.use(async (req, _res, next) => {
-  if (IS_VERCEL && req.path.startsWith('/api/messages')) {
-    if (!hydratedPromise) {
-      hydratedPromise = hydrateSeedSongs().catch(() => {});
-    }
-    await hydratedPromise;
+// Only seed initial sample messages if Supabase is completely empty (non-blocking for single letter views)
+let checkedSeed = false;
+async function ensureSeedIfEmpty() {
+  if (checkedSeed || !USE_SUPABASE) return;
+  checkedSeed = true;
+  try {
+    const existing = await sbFetch('messages?select=id&limit=1');
+    if (Array.isArray(existing) && existing.length > 0) return;
+    await hydrateSeedSongs();
+  } catch {
+    checkedSeed = false;
   }
-  next();
-});
+}
 
 // Initial seed messages with rich multi-photo memories
 const SEED_MESSAGES = [
@@ -552,9 +554,10 @@ app.get('/api/song-fallback', async (req, res) => {
   res.json({ youtubeIds, previewUrl });
 });
 
-// List/search messages
+// List/search messages (lightweight payload so Home & Browse load super fast)
 app.get('/api/messages', async (req, res) => {
   try {
+    if (IS_VERCEL) await ensureSeedIfEmpty();
     const q = (req.query.q || '').trim().toLowerCase();
     let messages = await dbListMessages();
 
@@ -571,7 +574,33 @@ app.get('/api/messages', async (req, res) => {
     }
 
     messages.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    res.json({ messages });
+
+    // Strip heavy base64 audio/voice & extra base64 photos from list response (kept full on /api/messages/:id)
+    const lightweight = messages.slice(0, 40).map((m) => {
+      const photosArr = Array.isArray(m.photos) ? m.photos : m.photoUrl ? [m.photoUrl] : [];
+      const firstPhoto = photosArr[0] || '';
+      return {
+        id: m.id,
+        recipient: m.recipient,
+        sender: m.sender,
+        occasion: m.occasion,
+        unlockAt: m.unlockAt,
+        message: (m.message || '').slice(0, 260),
+        song: {
+          title: m.song?.title || '',
+          artist: m.song?.artist || '',
+          artwork: m.song?.artwork || '',
+        },
+        photoUrl: firstPhoto.startsWith('data:') && firstPhoto.length > 200000 ? '' : firstPhoto,
+        photosCount: photosArr.length,
+        hasVoiceNote: Boolean(m.voiceNoteUrl),
+        theme: m.theme,
+        likes: m.likes || 0,
+        createdAt: m.createdAt,
+      };
+    });
+
+    res.json({ messages: lightweight });
   } catch (err) {
     console.error('List messages error:', err);
     res.status(500).json({ error: 'Gagal memuat daftar surat.' });

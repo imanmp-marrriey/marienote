@@ -669,14 +669,15 @@
   // --- Minimalist Home Marquee Card Renderer (clean like screenshot) ---
   function renderMiniCardHtml(msg) {
     const themeClass = msg.theme && msg.theme !== 'classic' ? `theme-${escapeHtml(msg.theme)}` : '';
-    const photos = getMessagePhotos(msg);
+    const photosCount =
+      typeof msg.photosCount === 'number' ? msg.photosCount : getMessagePhotos(msg).length;
     const artHtml = msg.song?.artwork
       ? `<img class="mini-card-art" src="${escapeHtml(msg.song.artwork)}" alt="${escapeHtml(msg.song.title)}" loading="lazy" />`
       : `<div class="card-art-fallback" style="border-radius:8px;" aria-hidden="true">♪</div>`;
 
     const metaBits = [];
-    if (photos.length) metaBits.push(`📷 ${photos.length}`);
-    if (msg.voiceNoteUrl) metaBits.push('🎙️');
+    if (photosCount) metaBits.push(`📷 ${photosCount}`);
+    if (msg.hasVoiceNote || msg.voiceNoteUrl) metaBits.push('🎙️');
 
     return `
       <article class="mini-card ${themeClass}" data-msg-id="${escapeHtml(msg.id)}" tabindex="0" role="button" aria-label="Buka surat untuk ${escapeHtml(msg.recipient)}">
