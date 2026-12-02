@@ -7,9 +7,11 @@ const crypto = require('crypto');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const DATA_DIR = path.join(__dirname, 'data');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const STORAGE_ROOT = IS_VERCEL ? '/tmp/marienote' : __dirname;
+const DATA_DIR = path.join(STORAGE_ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'messages.json');
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const UPLOADS_DIR = path.join(STORAGE_ROOT, 'uploads');
 
 // Ensure directories exist
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -54,6 +56,18 @@ const upload = multer({
 app.use(express.json());
 app.use('/uploads', express.static(UPLOADS_DIR));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Ensure seed songs hydrate in serverless environments (e.g. Vercel)
+let hydratedPromise = null;
+app.use(async (req, _res, next) => {
+  if (IS_VERCEL && req.path.startsWith('/api/messages')) {
+    if (!hydratedPromise) {
+      hydratedPromise = hydrateSeedSongs().catch(() => {});
+    }
+    await hydratedPromise;
+  }
+  next();
+});
 
 // Initial seed messages with rich multi-photo memories
 const SEED_MESSAGES = [
@@ -573,7 +587,11 @@ app.get('*', (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`MarieNote server running at http://localhost:${PORT}`);
-  hydrateSeedSongs();
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`MarieNote server running at http://localhost:${PORT}`);
+    hydrateSeedSongs();
+  });
+}
+
+module.exports = app;
