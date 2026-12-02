@@ -956,8 +956,11 @@
 
               <div id="song-mode-search-panel">
                 <div class="song-search-container">
-                  <input id="inp-song-search" class="form-input" type="text" placeholder="Cari judul lagu atau penyanyi (contoh: Tulus Monokrom, Barasuara)..." autocomplete="off" />
+                  <input id="inp-song-search" class="form-input" type="text" placeholder="Tempel link lagu Spotify (open.spotify.com/track/...) atau cari judul lagu..." autocomplete="off" />
                   <div id="song-results" class="song-results" style="display:none;"></div>
+                </div>
+                <div style="font-size:0.75rem;color:#71717a;margin-top:6px;">
+                  Tips: Salin link lagu dari aplikasi Spotify lalu tempel di sini untuk pemutar Spotify resmi.
                 </div>
                 <div id="selected-song-slot"></div>
               </div>
@@ -1537,14 +1540,6 @@
       submitBtn.disabled = true;
       submitBtn.textContent = 'Mengirim surat...';
 
-      // Start full-length YouTube song immediately inside the user click gesture!
-      const isFutureLocked = state.unlockAt && new Date(state.unlockAt).getTime() > Date.now();
-      const preStartedYt =
-        !isFutureLocked && state.songMode === 'search' && Boolean(state.song?.youtubeId);
-      if (preStartedYt) {
-        startYouTubeNow(state.song.youtubeId);
-      }
-
       try {
         const fd = new FormData();
         fd.append('recipient', state.recipient.trim());
@@ -1568,7 +1563,7 @@
           fd.append('songTitle', state.song.title);
           fd.append('songArtist', state.song.artist);
           fd.append('songArtwork', state.song.artwork || '');
-          fd.append('songYoutubeId', state.song.youtubeId || '');
+          fd.append('songSpotifyId', state.song.spotifyId || '');
           fd.append('songDurationSeconds', String(state.song.durationSeconds || 0));
           fd.append('songPreviewUrl', state.song.previewUrl || '');
           fd.append('songExternalUrl', state.song.externalUrl || '');
@@ -1595,10 +1590,10 @@
         }
         if (!res.ok) throw new Error(data.error || 'Gagal menyimpan surat.');
 
-        if (!preStartedYt) stopAudio();
+        stopAudio();
         justCreatedMsg = data.message;
         showToast('Surat terkirim! Klik tombol bagikan untuk menyalin link.');
-        navigate(data.sharePath, preStartedYt);
+        navigate(data.sharePath);
       } catch (err) {
         stopAudio();
         showToast(err.message || 'Terjadi kesalahan.');
@@ -1924,8 +1919,65 @@
       ? `<img id="player-art" class="player-art" src="${escapeHtml(msg.song.artwork)}" alt="${escapeHtml(msg.song.title)}" />`
       : `<div id="player-art" class="player-art" style="background:rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:center;font-size:1.5rem;">♪</div>`;
 
-    const hasPlayableAudio = Boolean(msg.song?.audioUrl || msg.song?.youtubeId || msg.song?.previewUrl);
+    const hasSpotify = Boolean(msg.song?.spotifyId);
+    const hasHtml5Audio = Boolean(msg.song?.audioUrl || msg.song?.previewUrl);
     const initialTotalLabel = msg.song?.durationSeconds ? formatTime(msg.song.durationSeconds) : '--:--';
+
+    const playerBlockHtml = hasSpotify
+      ? `
+        <div class="sticky-player-wrap cascade-2">
+          <iframe
+            style="border-radius:16px;box-shadow:0 12px 30px rgba(0,0,0,0.14);display:block;"
+            src="https://open.spotify.com/embed/track/${encodeURIComponent(msg.song.spotifyId)}?utm_source=generator&theme=0"
+            width="100%"
+            height="152"
+            frameborder="0"
+            allowfullscreen=""
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+            loading="eager"
+          ></iframe>
+        </div>
+      `
+      : `
+        <div class="sticky-player-wrap cascade-2">
+          <div id="music-player-card" class="music-player">
+            <div class="player-main">
+              <div class="player-art-wrap">${artHtml}</div>
+              <div class="player-meta">
+                <div class="player-title">${escapeHtml(msg.song?.title || 'Untitled Song')}</div>
+                <div class="player-artist">${escapeHtml(msg.song?.artist || '')}</div>
+                <div class="player-controls-row">
+                  ${
+                    hasHtml5Audio
+                      ? `
+                        <button id="play-toggle-btn" class="player-play-btn" type="button" aria-label="Putar atau jeda lagu">
+                          <span id="play-icon-circle" class="play-icon-circle">▶</span>
+                          <span id="play-label">Putar Lagu</span>
+                        </button>
+                        <span id="eq-bars" class="eq-bars"><span></span><span></span><span></span></span>
+                      `
+                      : `<span style="font-size:0.78rem;color:rgba(255,255,255,0.65);">Audio tidak tersedia</span>`
+                  }
+                </div>
+              </div>
+            </div>
+
+            ${
+              hasHtml5Audio
+                ? `
+                  <div class="player-progress-row">
+                    <span id="time-current">0:00</span>
+                    <div id="progress-bar" class="player-progress">
+                      <div id="progress-fill" class="player-progress-fill"></div>
+                    </div>
+                    <span id="time-total">${initialTotalLabel}</span>
+                  </div>
+                `
+                : ''
+            }
+          </div>
+        </div>
+      `;
 
     appEl.innerHTML = `
       <section class="detail-page">
@@ -1943,44 +1995,7 @@
             Seseorang menitipkan sebuah lagu${photos.length ? ', foto-foto kenangan,' : ''} dan pesan khusus untukmu. Semoga kamu menyukainya :)
           </p>
 
-          <div class="sticky-player-wrap cascade-2">
-            <div id="music-player-card" class="music-player">
-              <div class="player-main">
-                <div class="player-art-wrap">${artHtml}</div>
-                <div class="player-meta">
-                  <div class="player-title">${escapeHtml(msg.song?.title || 'Untitled Song')}</div>
-                  <div class="player-artist">${escapeHtml(msg.song?.artist || '')}</div>
-                  <div class="player-controls-row">
-                    ${
-                      hasPlayableAudio
-                        ? `
-                          <button id="play-toggle-btn" class="player-play-btn" type="button" aria-label="Putar atau jeda lagu">
-                            <span id="play-icon-circle" class="play-icon-circle">▶</span>
-                            <span id="play-label">Putar Lagu</span>
-                          </button>
-                          <span id="eq-bars" class="eq-bars"><span></span><span></span><span></span></span>
-                        `
-                        : `<span style="font-size:0.78rem;color:rgba(255,255,255,0.65);">Audio tidak tersedia</span>`
-                    }
-                  </div>
-                </div>
-              </div>
-
-              ${
-                hasPlayableAudio
-                  ? `
-                    <div class="player-progress-row">
-                      <span id="time-current">0:00</span>
-                      <div id="progress-bar" class="player-progress">
-                        <div id="progress-fill" class="player-progress-fill"></div>
-                      </div>
-                      <span id="time-total">${initialTotalLabel}</span>
-                    </div>
-                  `
-                  : ''
-              }
-            </div>
-          </div>
+          ${playerBlockHtml}
 
           ${voiceHtml}
 
@@ -2065,14 +2080,10 @@
       });
     }
 
-    if (hasPlayableAudio) {
-      const keepExistingYt =
-        !msg.song.audioUrl &&
-        msg.song.youtubeId &&
-        activeYtVideoId === msg.song.youtubeId;
-      if (!keepExistingYt) {
-        stopAudio();
-      }
+    if (hasSpotify) {
+      startFloatingNotes(1200);
+    } else if (hasHtml5Audio) {
+      stopAudio();
 
       const playerCard = document.getElementById('music-player-card');
       const playBtn = document.getElementById('play-toggle-btn');
@@ -2099,152 +2110,41 @@
         }
       }
 
-      function initHtml5Audio(srcUrl) {
-        activeAudio = new Audio(srcUrl);
-        activeAudio.loop = true;
+      const srcUrl = msg.song.audioUrl || msg.song.previewUrl;
+      activeAudio = new Audio(srcUrl);
+      activeAudio.loop = true;
 
-        activeAudio.addEventListener('loadedmetadata', () => {
-          timeTot.textContent = formatTime(activeAudio.duration);
-        });
+      activeAudio.addEventListener('loadedmetadata', () => {
+        timeTot.textContent = formatTime(activeAudio.duration);
+      });
 
-        activeAudio.addEventListener('timeupdate', () => {
-          timeCur.textContent = formatTime(activeAudio.currentTime);
-          if (activeAudio.duration) {
-            progressFill.style.width = `${(activeAudio.currentTime / activeAudio.duration) * 100}%`;
-          }
-        });
-
-        activeAudio.addEventListener('play', () => setPlayingUI(true));
-        activeAudio.addEventListener('pause', () => setPlayingUI(false));
-
-        playBtn.onclick = () => {
-          if (activeAudio.paused) {
-            activeAudio.play().catch(() => showToast('Klik tombol Putar Lagu untuk memutar musik.'));
-          } else {
-            activeAudio.pause();
-          }
-        };
-
-        progressBar.onclick = (e) => {
-          if (!activeAudio.duration) return;
-          const rect = progressBar.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-          activeAudio.currentTime = ratio * activeAudio.duration;
-        };
-
-        if (autoplay) {
-          activeAudio.play().catch(() => setPlayingUI(false));
+      activeAudio.addEventListener('timeupdate', () => {
+        timeCur.textContent = formatTime(activeAudio.currentTime);
+        if (activeAudio.duration) {
+          progressFill.style.width = `${(activeAudio.currentTime / activeAudio.duration) * 100}%`;
         }
-      }
+      });
 
-      if (msg.song.audioUrl) {
-        initHtml5Audio(msg.song.audioUrl);
-      } else if (msg.song.youtubeId) {
-        function startProgressSync() {
-          if (ytProgressTimer) clearInterval(ytProgressTimer);
-          ytProgressTimer = setInterval(() => {
-            if (!activeYtPlayer || typeof activeYtPlayer.getCurrentTime !== 'function') return;
-            const cur = activeYtPlayer.getCurrentTime() || 0;
-            const total = activeYtPlayer.getDuration() || msg.song.durationSeconds || 0;
-            timeCur.textContent = formatTime(cur);
-            if (total > 0) {
-              timeTot.textContent = formatTime(total);
-              progressFill.style.width = `${Math.min(100, (cur / total) * 100)}%`;
-            }
-          }, 250);
-        }
+      activeAudio.addEventListener('play', () => setPlayingUI(true));
+      activeAudio.addEventListener('pause', () => setPlayingUI(false));
 
-        let fallbackQueue = null;
-        let fallbackPreviewUrl = msg.song.previewUrl || '';
-        let fallbackRunning = false;
-
-        async function handleYouTubeError() {
-          if (fallbackRunning) return;
-          fallbackRunning = true;
-
-          // Fetch alternative embeddable full-length lyric/audio tracks once
-          if (fallbackQueue === null) {
-            fallbackQueue = [];
-            try {
-              const q = `${msg.song.title || ''} ${msg.song.artist || ''}`.trim();
-              const r = await fetch(
-                `/api/song-fallback?q=${encodeURIComponent(q)}&exclude=${encodeURIComponent(msg.song.youtubeId)}`
-              );
-              const d = await r.json();
-              if (Array.isArray(d.youtubeIds)) fallbackQueue = d.youtubeIds.slice(0, 4);
-              if (!fallbackPreviewUrl && d.previewUrl) fallbackPreviewUrl = d.previewUrl;
-            } catch {
-              fallbackQueue = [];
-            }
-          }
-
-          if (fallbackQueue.length > 0) {
-            const nextId = fallbackQueue.shift();
-            fallbackRunning = false;
-            startYouTubeNow(nextId);
-            return;
-          }
-
-          destroyYtPlayer();
-          fallbackRunning = false;
-          if (fallbackPreviewUrl) {
-            initHtml5Audio(fallbackPreviewUrl);
-          } else {
-            setPlayingUI(false);
-            showToast('Lagu ini dibatasi oleh YouTube. Coba pilih versi lirik/audio lain.');
-          }
-        }
-
-        ytUiListeners = {
-          onReady: (player) => {
-            const dur = player.getDuration();
-            if (dur > 0) timeTot.textContent = formatTime(dur);
-            startProgressSync();
-          },
-          onState: (isPlaying, player) => {
-            setPlayingUI(isPlaying);
-            const dur = player.getDuration();
-            if (dur > 0) timeTot.textContent = formatTime(dur);
-          },
-          onError: () => {
-            handleYouTubeError();
-          },
-        };
-
-        if (!keepExistingYt) {
-          startYouTubeNow(msg.song.youtubeId);
-        } else if (activeYtError) {
-          handleYouTubeError();
+      playBtn.onclick = () => {
+        if (activeAudio.paused) {
+          activeAudio.play().catch(() => showToast('Klik tombol Putar Lagu untuk memutar musik.'));
         } else {
-          if (activeYtPlaying) setPlayingUI(true);
-          if (activeYtReady) startProgressSync();
+          activeAudio.pause();
         }
+      };
 
-        playBtn.onclick = () => {
-          if (!activeYtReady || !activeYtPlayer) {
-            startYouTubeNow(msg.song.youtubeId);
-            return;
-          }
-          if (activeYtPlaying) {
-            activeYtPlayer.pauseVideo();
-          } else {
-            activeYtPlayer.unMute();
-            activeYtPlayer.playVideo();
-          }
-        };
+      progressBar.onclick = (e) => {
+        if (!activeAudio.duration) return;
+        const rect = progressBar.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        activeAudio.currentTime = ratio * activeAudio.duration;
+      };
 
-        progressBar.onclick = (e) => {
-          if (!activeYtReady || !activeYtPlayer) return;
-          const total = activeYtPlayer.getDuration() || msg.song.durationSeconds || 0;
-          if (!total) return;
-          const rect = progressBar.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-          activeYtPlayer.seekTo(ratio * total, true);
-          timeCur.textContent = formatTime(ratio * total);
-          progressFill.style.width = `${ratio * 100}%`;
-        };
-      } else if (msg.song.previewUrl) {
-        initHtml5Audio(msg.song.previewUrl);
+      if (autoplay) {
+        activeAudio.play().catch(() => setPlayingUI(false));
       }
     }
   }

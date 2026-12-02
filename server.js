@@ -14,6 +14,10 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || '')
   .replace(/\/$/, '');
 const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY || '').trim();
 const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_KEY);
+const SPOTIFY_CLIENT_ID = (process.env.SPOTIFY_CLIENT_ID || '').trim();
+const SPOTIFY_CLIENT_SECRET = (process.env.SPOTIFY_CLIENT_SECRET || '').trim();
+const USE_SPOTIFY_API = Boolean(SPOTIFY_CLIENT_ID && SPOTIFY_CLIENT_SECRET);
+let spotifyTokenCache = { token: '', expiresAt: 0 };
 let lastSupabaseError = '';
 
 const STORAGE_ROOT = IS_VERCEL ? '/tmp/marienote' : __dirname;
@@ -374,78 +378,100 @@ async function searchItunes(query, limit = 5) {
     }));
 }
 
-function parseDurationToSeconds(text) {
-  if (!text) return 0;
-  const parts = String(text)
-    .trim()
-    .split(':')
-    .map((n) => Number(n));
-  if (parts.some((n) => !Number.isFinite(n))) return 0;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return 0;
+// Helper: extract Spotify Track ID from any open.spotify.com/track/... link or spotify:track:...
+function extractSpotifyTrackId(input) {
+  const s = String(input || '').trim();
+  const m = s.match(/open\.spotify\.com\/(?:intl-[a-z]{2}\/)?track\/([a-zA-Z0-9]{22})/i) ||
+            s.match(/spotify:track:([a-zA-Z0-9]{22})/i);
+  return m ? m[1] : '';
 }
 
-// Helper to search full-length songs via YouTube InnerTube JSON API
-async function searchFullSongs(query, limit = 10) {
-  const res = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      context: {
-        client: {
-          clientName: 'WEB',
-          clientVersion: '2.20240501.00.00',
-        },
-      },
-      query,
-    }),
-  });
-  if (!res.ok) throw new Error(`YouTube search responded with ${res.status}`);
-  const data = await res.json();
+// Helper: resolve any Spotify track link via official public Spotify oEmbed (no API key needed)
+async function resolveSpotifyLink(urlOrId) {
+  const trackId = extractSpotifyTrackId(urlOrId) || (/^[a-zA-Z0-9]{22}$/.test(urlOrId) ? urlOrId : '');
+  if (!trackId) return null;
+  const trackUrl = `https://open.spotify.com/track/${trackId}`;
+  const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(trackUrl)}`);
+  if (!res.ok) throw new Error(`Spotify oEmbed responded with ${res.status}`);
+  const oe = await res.json();
 
-  const sections =
-    data.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents ||
-    [];
-  const songs = [];
-
-  for (const section of sections) {
-    const list = section.itemSectionRenderer?.contents || [];
-    for (const entry of list) {
-      const v = entry.videoRenderer;
-      if (!v || !v.videoId || !v.lengthText?.simpleText) continue;
-      const duration = v.lengthText.simpleText;
-      const seconds = parseDurationToSeconds(duration);
-      if (seconds < 30 || seconds > 900) continue; // 30s to 15m songs
-
-      const title =
-        v.title?.runs?.map((r) => r.text).join('') || v.title?.simpleText || 'Untitled';
-      const artist =
-        v.ownerText?.runs?.map((r) => r.text).join('') ||
-        v.longBylineText?.runs?.[0]?.text ||
-        'YouTube Music';
-      const thumbs = v.thumbnail?.thumbnails || [];
-      const artwork =
-        thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`;
-
-      songs.push({
-        id: v.videoId,
-        youtubeId: v.videoId,
-        title,
-        artist,
-        artwork,
-        duration,
-        durationSeconds: seconds,
-        externalUrl: `https://www.youtube.com/watch?v=${v.videoId}`,
-      });
-
-      if (songs.length >= limit) return songs;
+  // Try to fetch artist name from Spotify embed HTML meta if available
+  let artist = 'Spotify';
+  try {
+    const pageRes = await fetch(`https://open.spotify.com/embed/track/${trackId}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+    });
+    if (pageRes.ok) {
+      const html = await pageRes.text();
+      const artistMatch = html.match(/"artists":\[\{"name":"([^"]+)"/);
+      if (artistMatch && artistMatch[1]) artist = artistMatch[1];
     }
+  } catch {
+    // ignore
   }
-  return songs;
+
+  return {
+    id: trackId,
+    spotifyId: trackId,
+    title: oe.title || 'Spotify Track',
+    artist,
+    artwork: oe.thumbnail_url || '',
+    duration: 'Spotify',
+    externalUrl: trackUrl,
+  };
 }
 
-// Hydrate seed messages with real artwork & FULL-LENGTH YouTube track on startup
+// Helper: Official Spotify Web API search (when SPOTIFY_CLIENT_ID & SPOTIFY_CLIENT_SECRET are set)
+async function getSpotifyToken() {
+  if (spotifyTokenCache.token && Date.now() < spotifyTokenCache.expiresAt - 60000) {
+    return spotifyTokenCache.token;
+  }
+  const basic = Buffer.from(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`).toString('base64');
+  const res = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basic}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'grant_type=client_credentials',
+  });
+  if (!res.ok) throw new Error(`Spotify token error ${res.status}`);
+  const data = await res.json();
+  spotifyTokenCache = {
+    token: data.access_token,
+    expiresAt: Date.now() + (data.expires_in || 3600) * 1000,
+  };
+  return spotifyTokenCache.token;
+}
+
+async function searchSpotifyTracks(query, limit = 10) {
+  const token = await getSpotifyToken();
+  const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=track&limit=${limit}`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(`Spotify search error ${res.status}`);
+  const data = await res.json();
+  const items = data.tracks?.items || [];
+  return items.map((t) => {
+    const sec = Math.round((t.duration_ms || 0) / 1000);
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return {
+      id: t.id,
+      spotifyId: t.id,
+      title: t.name,
+      artist: (t.artists || []).map((a) => a.name).join(', ') || 'Spotify',
+      artwork: t.album?.images?.[1]?.url || t.album?.images?.[0]?.url || '',
+      duration: sec ? `${m}:${s < 10 ? '0' : ''}${s}` : '',
+      durationSeconds: sec,
+      previewUrl: t.preview_url || '',
+      externalUrl: t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`,
+    };
+  });
+}
+
+// Hydrate seed messages with real artwork on startup
 async function hydrateSeedSongs() {
   let messages = await dbListMessages();
   let seededFresh = false;
@@ -471,20 +497,6 @@ async function hydrateSeedSongs() {
       }
     }
 
-    if (!msg.song.youtubeId) {
-      try {
-        const ytResults = await searchFullSongs(`${query} audio`, 1);
-        if (ytResults.length > 0) {
-          msg.song.youtubeId = ytResults[0].youtubeId;
-          msg.song.durationSeconds = ytResults[0].durationSeconds;
-          msg.song.artwork = msg.song.artwork || ytResults[0].artwork;
-          msg.song.externalUrl = ytResults[0].externalUrl;
-          updated = true;
-        }
-      } catch {
-        // ignore
-      }
-    }
     if (USE_SUPABASE && !lastSupabaseError && (updated || seededFresh)) {
       await dbSaveMessage(msg).catch(() => {});
     }
@@ -500,6 +512,7 @@ app.get('/api/health', async (_req, res) => {
   res.json({
     ok: true,
     storage: USE_SUPABASE ? 'supabase' : 'local',
+    spotifyApiConfigured: USE_SPOTIFY_API,
     supabaseConnected: USE_SUPABASE && !lastSupabaseError,
     supabaseError: lastSupabaseError || null,
   });
@@ -507,51 +520,36 @@ app.get('/api/health', async (_req, res) => {
 
 // --- API ROUTES ---
 
-// Search full-length songs via YouTube (full song duration, no 30s limit)
+// Search songs (Spotify link -> Spotify Web API -> iTunes fallback, zero YouTube)
 app.get('/api/songs', async (req, res) => {
   const q = (req.query.q || '').trim();
-  if (!q) return res.json({ songs: [] });
+  if (!q) return res.json({ songs: [], spotifyApiConfigured: USE_SPOTIFY_API });
+
   try {
-    const songs = await searchFullSongs(q, 10);
-    res.json({ songs });
+    // 1. Direct Spotify track link pasted!
+    if (extractSpotifyTrackId(q)) {
+      const track = await resolveSpotifyLink(q);
+      return res.json({ songs: track ? [track] : [], spotifyApiConfigured: USE_SPOTIFY_API });
+    }
+
+    // 2. Official Spotify Web API search (when credentials are configured)
+    if (USE_SPOTIFY_API) {
+      const songs = await searchSpotifyTracks(q, 10);
+      return res.json({ songs, spotifyApiConfigured: true });
+    }
+
+    // 3. Fallback: iTunes Search API (clean album art & audio preview)
+    const fallback = await searchItunes(q, 10);
+    return res.json({ songs: fallback, spotifyApiConfigured: false });
   } catch (err) {
-    console.error('Full song search error:', err);
+    console.error('Song search error:', err);
     try {
       const fallback = await searchItunes(q, 10);
-      res.json({ songs: fallback });
+      return res.json({ songs: fallback, spotifyApiConfigured: USE_SPOTIFY_API });
     } catch {
       res.status(502).json({ error: 'Gagal mencari lagu. Periksa koneksi internet.' });
     }
   }
-});
-
-// Fallback endpoint: finds alternative full-length YouTube lyric/audio tracks + iTunes preview if a video blocks embed
-app.get('/api/song-fallback', async (req, res) => {
-  const q = (req.query.q || '').trim();
-  const exclude = (req.query.exclude || '').trim();
-  if (!q) return res.json({ youtubeIds: [], previewUrl: '' });
-
-  const cleanQ = q.replace(/\(official.*?\)|\[official.*?\]|official music video|official video/gi, '').trim();
-  let youtubeIds = [];
-  let previewUrl = '';
-
-  try {
-    const ytResults = await searchFullSongs(`${cleanQ} lyrics audio`, 6);
-    youtubeIds = ytResults
-      .map((s) => s.youtubeId)
-      .filter((id) => id && id !== exclude);
-  } catch {
-    // ignore
-  }
-
-  try {
-    const itunes = await searchItunes(cleanQ, 1);
-    if (itunes[0]?.previewUrl) previewUrl = itunes[0].previewUrl;
-  } catch {
-    // ignore
-  }
-
-  res.json({ youtubeIds, previewUrl });
 });
 
 // List/search messages (lightweight payload so Home & Browse load super fast)
@@ -678,7 +676,7 @@ app.post(
     const songTitle = (req.body.songTitle || '').trim();
     const songArtist = (req.body.songArtist || '').trim();
     const songArtwork = (req.body.songArtwork || '').trim();
-    const songYoutubeId = (req.body.songYoutubeId || '').trim();
+    const songSpotifyId = (req.body.songSpotifyId || '').trim();
     const songDurationSeconds = Number(req.body.songDurationSeconds) || 0;
     const songPreviewUrl = (req.body.songPreviewUrl || '').trim();
     const songExternalUrl = (req.body.songExternalUrl || '').trim();
@@ -741,7 +739,7 @@ app.post(
         title: finalTitle.slice(0, 120),
         artist: (songArtist || (audioFile ? 'Audio Unggahan' : 'Unknown Artist')).slice(0, 100),
         artwork: songArtwork,
-        youtubeId: songYoutubeId,
+        spotifyId: songSpotifyId,
         durationSeconds: songDurationSeconds,
         audioUrl,
         previewUrl: songPreviewUrl,
