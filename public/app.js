@@ -1323,8 +1323,8 @@
       });
     });
 
-    // Automatically compress & resize memory photos on client so 6 photos stay well under Vercel's 4.5MB limit
-    function compressImageFile(file, maxDim = 1200, quality = 0.78) {
+    // Automatically compress & resize memory photos on client so 6 photos stay super light & fast
+    function compressImageFile(file, maxDim = 900, quality = 0.72) {
       return new Promise((resolve) => {
         const reader = new FileReader();
         reader.onerror = () => resolve({ file, previewUrl: '' });

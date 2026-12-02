@@ -3,6 +3,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -47,6 +48,67 @@ async function sbFetch(endpoint, options = {}) {
   lastSupabaseError = '';
   const text = await res.text();
   return text ? JSON.parse(text) : null;
+}
+
+// Fast JSON+Gzip sender for large payloads (photos/letters)
+function sendFastJson(req, res, payload, cacheHeader = '') {
+  if (cacheHeader) res.setHeader('Cache-Control', cacheHeader);
+  const body = JSON.stringify(payload);
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (body.length > 1024 && acceptEnc.includes('gzip')) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    return res.send(zlib.gzipSync(body));
+  }
+  return res.json(payload);
+}
+
+async function dbListMessagesLight() {
+  if (!USE_SUPABASE) return readMessages();
+  try {
+    // Select ONLY lightweight metadata columns via PostgREST JSON paths — NEVER downloads heavy base64 photos!
+    const selectCols = [
+      'id',
+      'created_at',
+      'recipient:data->>recipient',
+      'sender:data->>sender',
+      'occasion:data->>occasion',
+      'unlockAt:data->>unlockAt',
+      'isPrivate:data->>isPrivate',
+      'theme:data->>theme',
+      'likes:data->>likes',
+      'message:data->>message',
+      'songTitle:data->song->>title',
+      'songArtist:data->song->>artist',
+      'songArtwork:data->song->>artwork',
+    ].join(',');
+    const rows = await sbFetch(`messages?select=${encodeURIComponent(selectCols)}&order=created_at.desc&limit=50`);
+    if (!Array.isArray(rows)) return [];
+    return rows.map((r) => ({
+      id: r.id,
+      recipient: r.recipient || '',
+      sender: r.sender || '',
+      occasion: r.occasion || '',
+      unlockAt: r.unlockAt || '',
+      isPrivate: r.isPrivate === 'true' || r.isPrivate === true,
+      theme: r.theme || 'classic',
+      likes: Number(r.likes) || 0,
+      message: (r.message || '').slice(0, 260),
+      song: {
+        title: r.songTitle || '',
+        artist: r.songArtist || '',
+        artwork: r.songArtwork || '',
+      },
+      photoUrl: '',
+      photosCount: 0,
+      hasVoiceNote: false,
+      createdAt: r.created_at,
+    }));
+  } catch (err) {
+    console.error('Supabase dbListMessagesLight failed, falling back:', err.message);
+    return readMessages();
+  }
 }
 
 async function dbListMessages() {
@@ -552,13 +614,13 @@ app.get('/api/songs', async (req, res) => {
   }
 });
 
-// List/search messages (lightweight payload so Home & Browse load super fast)
+// List/search messages (ultra-fast: never fetches base64 photos from Postgres)
 app.get('/api/messages', async (req, res) => {
   try {
     if (IS_VERCEL) await ensureSeedIfEmpty();
     const q = (req.query.q || '').trim().toLowerCase();
     // Strictly hide private letters from public Home marquee & Browse search
-    let messages = (await dbListMessages()).filter((m) => !m.isPrivate);
+    let messages = (await dbListMessagesLight()).filter((m) => !m.isPrivate);
 
     if (q) {
       messages = messages.filter(
@@ -574,39 +636,39 @@ app.get('/api/messages', async (req, res) => {
 
     messages.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-    // Strip heavy base64 audio/voice & extra base64 photos from list response (kept full on /api/messages/:id)
-    const lightweight = messages.slice(0, 40).map((m) => {
-      const photosArr = Array.isArray(m.photos) ? m.photos : m.photoUrl ? [m.photoUrl] : [];
-      const firstPhoto = photosArr[0] || '';
-      return {
-        id: m.id,
-        recipient: m.recipient,
-        sender: m.sender,
-        occasion: m.occasion,
-        unlockAt: m.unlockAt,
-        message: (m.message || '').slice(0, 260),
-        song: {
-          title: m.song?.title || '',
-          artist: m.song?.artist || '',
-          artwork: m.song?.artwork || '',
-        },
-        photoUrl: firstPhoto.startsWith('data:') && firstPhoto.length > 200000 ? '' : firstPhoto,
-        photosCount: photosArr.length,
-        hasVoiceNote: Boolean(m.voiceNoteUrl),
-        theme: m.theme,
-        likes: m.likes || 0,
-        createdAt: m.createdAt,
-      };
-    });
+    const lightweight = messages.slice(0, 40).map((m) => ({
+      id: m.id,
+      recipient: m.recipient,
+      sender: m.sender,
+      occasion: m.occasion,
+      unlockAt: m.unlockAt,
+      message: (m.message || '').slice(0, 260),
+      song: {
+        title: m.song?.title || '',
+        artist: m.song?.artist || '',
+        artwork: m.song?.artwork || '',
+      },
+      photoUrl: m.photoUrl && !m.photoUrl.startsWith('data:') ? m.photoUrl : '',
+      photosCount: typeof m.photosCount === 'number' ? m.photosCount : (Array.isArray(m.photos) ? m.photos.length : 0),
+      hasVoiceNote: Boolean(m.hasVoiceNote || m.voiceNoteUrl),
+      theme: m.theme,
+      likes: m.likes || 0,
+      createdAt: m.createdAt,
+    }));
 
-    res.json({ messages: lightweight });
+    return sendFastJson(
+      req,
+      res,
+      { messages: lightweight },
+      q ? 'no-cache' : 'public, s-maxage=15, stale-while-revalidate=120'
+    );
   } catch (err) {
     console.error('List messages error:', err);
     res.status(500).json({ error: 'Gagal memuat daftar surat.' });
   }
 });
 
-// Get single message by ID (protects passcode-locked private letters)
+// Get single message by ID (protects passcode-locked private letters + gzip + CDN cache)
 app.get('/api/messages/:id', async (req, res) => {
   try {
     const found = await dbGetMessage(req.params.id);
@@ -615,7 +677,7 @@ app.get('/api/messages/:id', async (req, res) => {
     if (found.passcode) {
       const provided = String(req.query.passcode || '').trim();
       if (provided.toLowerCase() !== String(found.passcode).trim().toLowerCase()) {
-        return res.json({
+        return sendFastJson(req, res, {
           requiresPasscode: true,
           message: {
             id: found.id,
@@ -625,10 +687,17 @@ app.get('/api/messages/:id', async (req, res) => {
           },
         });
       }
+      const { passcode: _hidden, ...safeMsg } = found;
+      return sendFastJson(req, res, { requiresPasscode: false, message: safeMsg }, 'private, no-store');
     }
 
     const { passcode: _hidden, ...safeMsg } = found;
-    res.json({ requiresPasscode: false, message: safeMsg });
+    return sendFastJson(
+      req,
+      res,
+      { requiresPasscode: false, message: safeMsg },
+      'public, s-maxage=30, stale-while-revalidate=300'
+    );
   } catch (err) {
     console.error('Get message error:', err);
     res.status(500).json({ error: 'Gagal memuat surat.' });
