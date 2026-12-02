@@ -3492,3 +3492,56 @@ textarea {
     font-size: 0.75rem;
   }
 }
+
+/* =========================================================
+   LOCK SUBMIT & PREVIEW GRID WIDTHS (Prevent Long Song Titles Breaking Layout)
+   ========================================================= */
+.submit-grid {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+}
+
+.form-card,
+.preview-sticky,
+.preview-card-wrap,
+.preview-card-wrap .letter-card,
+.song-search-container,
+.selected-song-chip,
+.song-result-item,
+.song-result-info,
+.card-music-strip,
+.card-song-text,
+.music-player,
+.player-main,
+.player-meta {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.selected-song-chip {
+  overflow: hidden;
+  width: 100%;
+}
+
+.selected-song-chip .song-result-info {
+  flex: 1 1 0;
+  width: 0;
+}
+
+.selected-song-chip .song-result-title,
+.selected-song-chip .song-result-artist,
+.song-result-title,
+.song-result-artist,
+.card-song-title,
+.card-song-artist {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 780px) {
+  .submit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
