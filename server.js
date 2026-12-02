@@ -214,20 +214,23 @@ async function ensureSeedIfEmpty() {
   }
 }
 
-// Initial seed messages with rich multi-photo memories
+// Initial seed/dummy messages with real Spotify tracks & HD artwork
 const SEED_MESSAGES = [
   {
     id: 'msg-ava-01',
     recipient: 'ava',
     sender: '',
+    occasion: 'Kangen',
     message:
       'i still replay our long walks by the beach in my head sometimes... the wind, the orange sky, and how we stayed until the stars came out.',
     song: {
       title: 'Harvest Moon',
       artist: 'Neil Young',
-      artwork: '',
+      spotifyId: '7sCHy8QQUz3CRvUMp53Cbm',
+      durationSeconds: 303,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e029ccaa7931619cf504014a987',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/7sCHy8QQUz3CRvUMp53Cbm',
     },
     photoUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -244,13 +247,16 @@ const SEED_MESSAGES = [
     id: 'msg-oliver-02',
     recipient: 'oliver',
     sender: '',
+    occasion: 'Rahasia',
     message: 'u ever listen to that song i showed u? it feels like ur kind of vibe, late night city lights and loud laughs.',
     song: {
       title: 'Habits (Stay High)',
       artist: 'Tove Lo',
-      artwork: '',
+      spotifyId: '5JCi3pyggvk4B0yd0BK3ow',
+      durationSeconds: 258,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e02cfd5436b507260b0a75a0702',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/5JCi3pyggvk4B0yd0BK3ow',
     },
     photoUrl: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -266,13 +272,16 @@ const SEED_MESSAGES = [
     id: 'msg-sophia-03',
     recipient: 'sophia',
     sender: '',
+    occasion: 'Terima Kasih',
     message: 'that movie we hated together still cracks me up... it was so bad it was good. let us do another midnight snack marathon soon!',
     song: {
       title: 'Happy',
       artist: 'Pharrell Williams',
-      artwork: '',
+      spotifyId: '60nZcImufyMA1MKQY3dcCH',
+      durationSeconds: 233,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e02e89d2c2a3db129062b3b4e4f',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/60nZcImufyMA1MKQY3dcCH',
     },
     photoUrl: 'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -288,14 +297,17 @@ const SEED_MESSAGES = [
     id: 'msg-nadia-04',
     recipient: 'Nadia',
     sender: 'Raka',
+    occasion: 'Kangen',
     message:
       'setiap kali hujan sore turun, lagu ini selalu bikin aku inget kopi dan obrolan kita waktu itu.\n\naku masih ingat gimana kita duduk berjam-jam di sudut kafe kecil itu, bahas hal-hal random dari masa kecil sampai rencana lima tahun ke depan. kalau hari ini kamu lagi capek atau ngerasa dunia terlalu berisik, semoga lagu ini bisa sedikit nenangin pikiranmu ya. terima kasih sudah pernah jadi rumah yang paling nyaman buat cerita.',
     song: {
       title: 'Monokrom',
       artist: 'Tulus',
-      artwork: '',
+      spotifyId: '4GfK1qOF3uBWidbPlTCQRL',
+      durationSeconds: 215,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e0271c65edbeed32af70b900637',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/4GfK1qOF3uBWidbPlTCQRL',
     },
     photoUrl: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -313,13 +325,16 @@ const SEED_MESSAGES = [
     id: 'msg-leah-05',
     recipient: 'Leah',
     sender: '',
+    occasion: 'Semangat',
     message: 'u always told me to never give up... i hear ur voice every time i feel like quitting.',
     song: {
       title: 'Fix You',
       artist: 'Coldplay',
-      artwork: '',
+      spotifyId: '7LVHVU3tWfcxj5aiPFEW4Q',
+      durationSeconds: 296,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e024e0362c225863f6ae2432651',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/7LVHVU3tWfcxj5aiPFEW4Q',
     },
     photoUrl: 'https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -335,13 +350,16 @@ const SEED_MESSAGES = [
     id: 'msg-milan-06',
     recipient: 'Milan',
     sender: '',
+    occasion: 'Terima Kasih',
     message: "if there's ever a day when u feel alone, just remember u once changed my world...",
     song: {
       title: 'Yellow',
       artist: 'Coldplay',
-      artwork: '',
+      spotifyId: '3AJwUDP919kvQ9QcozQPxg',
+      durationSeconds: 267,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e029164bafe9aaa168d93f4816a',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/3AJwUDP919kvQ9QcozQPxg',
     },
     photoUrl: 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -358,14 +376,17 @@ const SEED_MESSAGES = [
     id: 'msg-dimas-07',
     recipient: 'Dimas',
     sender: 'Marie',
+    occasion: 'Semangat',
     message:
       'terima kasih sudah selalu ada di hari-hari terberatku. dengerin lagu ini kalau lagi capek ya.\n\nkita udah lewatin banyak perjalanan bareng — dari jalan kaki kehujanan, ketawa nggak jelas tengah malam, sampai diam-diam saling menguatkan tanpa banyak kata. semoga foto-foto ini selalu ngingetin kamu kalau kamu nggak pernah sendirian.',
     song: {
       title: 'Evaluasi',
       artist: 'Hindia',
-      artwork: '',
+      spotifyId: '2dIBMHByUGcNPzmYBJ6OAj',
+      durationSeconds: 194,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e02d623688488865906052ef96b',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/2dIBMHByUGcNPzmYBJ6OAj',
     },
     photoUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -382,13 +403,16 @@ const SEED_MESSAGES = [
     id: 'msg-tina-08',
     recipient: 'tina',
     sender: '',
+    occasion: 'Anniversary',
     message: 'every time i see someone smiling at the little things, i remember ur laugh.',
     song: {
       title: 'Lover',
       artist: 'Taylor Swift',
-      artwork: '',
+      spotifyId: '1dGr1c8CrMLDpV6mPbImSI',
+      durationSeconds: 221,
+      artwork: 'https://i.scdn.co/image/ab67616d00001e02e787cffec20aa2a396a61647',
       previewUrl: '',
-      externalUrl: '',
+      externalUrl: 'https://open.spotify.com/track/1dGr1c8CrMLDpV6mPbImSI',
     },
     photoUrl: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=800&q=80',
     photos: [
@@ -614,9 +638,36 @@ app.get('/api/songs', async (req, res) => {
   }
 });
 
-// List/search messages (ultra-fast: never fetches base64 photos from Postgres)
+// List/search messages (demo=1 returns instant aesthetic dummy letters for Home marquee)
 app.get('/api/messages', async (req, res) => {
   try {
+    if (req.query.demo === '1') {
+      const dummyList = SEED_MESSAGES.map((m) => ({
+        id: m.id,
+        recipient: m.recipient,
+        sender: m.sender,
+        occasion: m.occasion || '',
+        message: (m.message || '').slice(0, 260),
+        song: {
+          title: m.song?.title || '',
+          artist: m.song?.artist || '',
+          artwork: m.song?.artwork || '',
+        },
+        photoUrl: m.photoUrl || '',
+        photosCount: Array.isArray(m.photos) ? m.photos.length : 0,
+        hasVoiceNote: false,
+        theme: m.theme,
+        likes: m.likes || 0,
+        createdAt: m.createdAt,
+      }));
+      return sendFastJson(
+        req,
+        res,
+        { messages: dummyList },
+        'public, s-maxage=3600, stale-while-revalidate=86400'
+      );
+    }
+
     if (IS_VERCEL) await ensureSeedIfEmpty();
     const q = (req.query.q || '').trim().toLowerCase();
     // Strictly hide private letters from public Home marquee & Browse search
@@ -668,10 +719,11 @@ app.get('/api/messages', async (req, res) => {
   }
 });
 
-// Get single message by ID (protects passcode-locked private letters + gzip + CDN cache)
+// Get single message by ID (protects passcode-locked private letters + instant dummy lookup + gzip + CDN cache)
 app.get('/api/messages/:id', async (req, res) => {
   try {
-    const found = await dbGetMessage(req.params.id);
+    const dummyMatch = SEED_MESSAGES.find((m) => m.id === req.params.id);
+    const found = dummyMatch || (await dbGetMessage(req.params.id));
     if (!found) return res.status(404).json({ error: 'Pesan tidak ditemukan.' });
 
     if (found.passcode) {

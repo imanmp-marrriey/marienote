@@ -773,7 +773,7 @@
     });
 
     try {
-      const res = await fetch('/api/messages');
+      const res = await fetch('/api/messages?demo=1');
       const { messages } = await res.json();
       const wall = document.getElementById('letter-wall');
       const featuredLink = document.getElementById('featured-detail-link');
