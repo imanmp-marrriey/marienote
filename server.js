@@ -8,10 +8,68 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY || '';
+const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_KEY);
+
 const STORAGE_ROOT = IS_VERCEL ? '/tmp/marienote' : __dirname;
 const DATA_DIR = path.join(STORAGE_ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'messages.json');
 const UPLOADS_DIR = path.join(STORAGE_ROOT, 'uploads');
+
+// Supabase REST helpers (zero extra dependencies, works natively on Node 18+/Vercel)
+async function sbFetch(endpoint, options = {}) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Supabase ${res.status}: ${errText}`);
+  }
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function dbListMessages() {
+  if (!USE_SUPABASE) return readMessages();
+  const rows = await sbFetch('messages?select=data&order=created_at.desc');
+  return Array.isArray(rows) ? rows.map((r) => r.data).filter(Boolean) : [];
+}
+
+async function dbGetMessage(id) {
+  if (!USE_SUPABASE) {
+    return readMessages().find((m) => m.id === id) || null;
+  }
+  const rows = await sbFetch(`messages?id=eq.${encodeURIComponent(id)}&select=data&limit=1`);
+  return rows && rows[0] ? rows[0].data : null;
+}
+
+async function dbSaveMessage(msg) {
+  if (!USE_SUPABASE) {
+    const messages = readMessages();
+    const idx = messages.findIndex((m) => m.id === msg.id);
+    if (idx >= 0) messages[idx] = msg;
+    else messages.unshift(msg);
+    writeMessages(messages);
+    return msg;
+  }
+  await sbFetch('messages', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates' },
+    body: JSON.stringify({
+      id: msg.id,
+      created_at: msg.createdAt,
+      data: msg,
+    }),
+  });
+  return msg;
+}
 
 // Ensure directories exist
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -368,7 +426,10 @@ async function searchFullSongs(query, limit = 10) {
 
 // Hydrate seed messages with real artwork & FULL-LENGTH YouTube track on startup
 async function hydrateSeedSongs() {
-  const messages = readMessages();
+  let messages = await dbListMessages();
+  if (USE_SUPABASE && messages.length === 0) {
+    messages = [...SEED_MESSAGES];
+  }
   let updated = false;
   for (const msg of messages) {
     if (!msg.song) continue;
@@ -401,8 +462,11 @@ async function hydrateSeedSongs() {
         // ignore
       }
     }
+    if (USE_SUPABASE && updated) {
+      await dbSaveMessage(msg).catch(() => {});
+    }
   }
-  if (updated) {
+  if (!USE_SUPABASE && updated) {
     writeMessages(messages);
   }
 }
@@ -428,32 +492,41 @@ app.get('/api/songs', async (req, res) => {
 });
 
 // List/search messages
-app.get('/api/messages', (req, res) => {
-  const q = (req.query.q || '').trim().toLowerCase();
-  let messages = readMessages();
+app.get('/api/messages', async (req, res) => {
+  try {
+    const q = (req.query.q || '').trim().toLowerCase();
+    let messages = await dbListMessages();
 
-  if (q) {
-    messages = messages.filter(
-      (m) =>
-        (m.recipient || '').toLowerCase().includes(q) ||
-        (m.sender || '').toLowerCase().includes(q) ||
-        (m.occasion || '').toLowerCase().includes(q) ||
-        (m.message || '').toLowerCase().includes(q) ||
-        (m.song?.title || '').toLowerCase().includes(q) ||
-        (m.song?.artist || '').toLowerCase().includes(q)
-    );
+    if (q) {
+      messages = messages.filter(
+        (m) =>
+          (m.recipient || '').toLowerCase().includes(q) ||
+          (m.sender || '').toLowerCase().includes(q) ||
+          (m.occasion || '').toLowerCase().includes(q) ||
+          (m.message || '').toLowerCase().includes(q) ||
+          (m.song?.title || '').toLowerCase().includes(q) ||
+          (m.song?.artist || '').toLowerCase().includes(q)
+      );
+    }
+
+    messages.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json({ messages });
+  } catch (err) {
+    console.error('List messages error:', err);
+    res.status(500).json({ error: 'Gagal memuat daftar surat.' });
   }
-
-  messages.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  res.json({ messages });
 });
 
 // Get single message by ID
-app.get('/api/messages/:id', (req, res) => {
-  const messages = readMessages();
-  const found = messages.find((m) => m.id === req.params.id);
-  if (!found) return res.status(404).json({ error: 'Pesan tidak ditemukan.' });
-  res.json({ message: found });
+app.get('/api/messages/:id', async (req, res) => {
+  try {
+    const found = await dbGetMessage(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Pesan tidak ditemukan.' });
+    res.json({ message: found });
+  } catch (err) {
+    console.error('Get message error:', err);
+    res.status(500).json({ error: 'Gagal memuat surat.' });
+  }
 });
 
 // Create a new song message (supports up to 6 memory photos, optional full audio, voice note, & countdown lock)
@@ -464,7 +537,7 @@ app.post(
     { name: 'audio', maxCount: 1 },
     { name: 'voiceNote', maxCount: 1 },
   ]),
-  (req, res) => {
+  async (req, res) => {
     const recipient = (req.body.recipient || '').trim();
     const message = (req.body.message || '').trim();
     const sender = (req.body.sender || '').trim();
@@ -548,25 +621,31 @@ app.post(
       createdAt: new Date().toISOString(),
     };
 
-    const messages = readMessages();
-    messages.unshift(newMessage);
-    writeMessages(messages);
-
-    res.status(201).json({
-      message: newMessage,
-      sharePath: `/s/${id}`,
-    });
+    try {
+      await dbSaveMessage(newMessage);
+      res.status(201).json({
+        message: newMessage,
+        sharePath: `/s/${id}`,
+      });
+    } catch (err) {
+      console.error('Save message error:', err);
+      res.status(500).json({ error: 'Gagal menyimpan surat ke database.' });
+    }
   }
 );
 
 // Like / heart a message
-app.post('/api/messages/:id/like', (req, res) => {
-  const messages = readMessages();
-  const idx = messages.findIndex((m) => m.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Pesan tidak ditemukan.' });
-  messages[idx].likes = (messages[idx].likes || 0) + 1;
-  writeMessages(messages);
-  res.json({ likes: messages[idx].likes });
+app.post('/api/messages/:id/like', async (req, res) => {
+  try {
+    const found = await dbGetMessage(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Pesan tidak ditemukan.' });
+    found.likes = (found.likes || 0) + 1;
+    await dbSaveMessage(found);
+    res.json({ likes: found.likes });
+  } catch (err) {
+    console.error('Like error:', err);
+    res.status(500).json({ error: 'Gagal menyimpan like.' });
+  }
 });
 
 // Multer & general error handler
