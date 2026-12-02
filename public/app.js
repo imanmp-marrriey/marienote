@@ -870,12 +870,20 @@
     let debounce;
     input.addEventListener('input', () => {
       clearTimeout(debounce);
-      debounce = setTimeout(() => loadMessages(input.value.trim()), 260);
+      debounce = setTimeout(() => {
+        const val = input.value.trim();
+        const nextUrl = val ? `/browse?q=${encodeURIComponent(val)}` : '/browse';
+        window.history.replaceState({}, '', nextUrl);
+        loadMessages(val);
+      }, 240);
     });
 
     document.getElementById('browse-search-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      loadMessages(input.value.trim());
+      const val = input.value.trim();
+      const nextUrl = val ? `/browse?q=${encodeURIComponent(val)}` : '/browse';
+      window.history.replaceState({}, '', nextUrl);
+      loadMessages(val);
     });
 
     loadMessages(initialQ);
@@ -1377,8 +1385,8 @@
         showToast('Pilih file audio (MP3, M4A, WAV, OGG).');
         return;
       }
-      if (f.size > 20 * 1024 * 1024) {
-        showToast('Ukuran file audio maksimal 20MB.');
+      if (f.size > 4 * 1024 * 1024) {
+        showToast('Ukuran file audio maksimal 4MB agar lancar diunggah.');
         return;
       }
       state.audioFile = f;

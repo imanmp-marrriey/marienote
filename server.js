@@ -436,6 +436,8 @@ app.get('/api/messages', (req, res) => {
     messages = messages.filter(
       (m) =>
         (m.recipient || '').toLowerCase().includes(q) ||
+        (m.sender || '').toLowerCase().includes(q) ||
+        (m.occasion || '').toLowerCase().includes(q) ||
         (m.message || '').toLowerCase().includes(q) ||
         (m.song?.title || '').toLowerCase().includes(q) ||
         (m.song?.artist || '').toLowerCase().includes(q)
@@ -482,8 +484,23 @@ app.post(
     const photoFiles = req.files?.photos || [];
     const audioFile = req.files?.audio?.[0] || null;
     const voiceFile = req.files?.voiceNote?.[0] || null;
-    const audioUrl = audioFile ? `/uploads/${audioFile.filename}` : '';
-    const voiceNoteUrl = voiceFile ? `/uploads/${voiceFile.filename}` : '';
+
+    function fileToUrl(f) {
+      if (!f) return '';
+      if (IS_VERCEL) {
+        try {
+          const buf = fs.readFileSync(f.path);
+          const mime = f.mimetype || 'application/octet-stream';
+          return `data:${mime};base64,${buf.toString('base64')}`;
+        } catch {
+          return `/uploads/${f.filename}`;
+        }
+      }
+      return `/uploads/${f.filename}`;
+    }
+
+    const audioUrl = fileToUrl(audioFile);
+    const voiceNoteUrl = fileToUrl(voiceFile);
 
     let unlockAt = '';
     if (unlockAtRaw) {
@@ -500,7 +517,7 @@ app.post(
     }
 
     const id = crypto.randomBytes(4).toString('hex');
-    const uploadedPhotos = photoFiles.map((f) => `/uploads/${f.filename}`);
+    const uploadedPhotos = photoFiles.map(fileToUrl).filter(Boolean);
     const photoUrl = uploadedPhotos[0] || '';
 
     const finalTitle =
